@@ -1,11 +1,11 @@
 {
   "info": {
     "name": "GearUp API",
-    "description": "Rent Sports & Outdoor Gear Instantly - Backend API collection",
+    "description": "Rent Sports & Outdoor Gear Instantly — Backend API.\n\nBase URL: https://gearup-backend.onrender.com/api\n\nRoles: CUSTOMER | PROVIDER | ADMIN\n\nAuth: JWT Bearer Token (from Login response)\n\nStripe: Test mode. Use card 4242 4242 4242 4242.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "baseUrl", "value": "https://gearup-backend-three.vercel.app/api" },
     { "key": "customerToken", "value": "" },
     { "key": "providerToken", "value": "" },
     { "key": "adminToken", "value": "" },

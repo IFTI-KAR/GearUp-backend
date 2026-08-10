@@ -20,6 +20,7 @@ export const loginSchema = z.object({
     .object({
       email: z.string().email("Invalid email address"),
       password: z.string().min(1, "Password is required"),
+      role: z.enum(["CUSTOMER", "PROVIDER", "ADMIN"]).optional(),
     })
     .strict(),
 });

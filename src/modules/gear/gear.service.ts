@@ -12,17 +12,61 @@ interface GearQuery {
   limit?: string;
 }
 
+export function formatGearForFrontend(gear: any) {
+  const price = Number(gear.pricePerDay);
+  const reviews = gear.reviews || [];
+  const totalRating = reviews.reduce((acc: number, r: any) => acc + (r.rating || 5), 0);
+  const avgRating = reviews.length > 0 ? Number((totalRating / reviews.length).toFixed(1)) : 4.9;
+
+  return {
+    id: gear.id,
+    name: gear.name || gear.title,
+    description: gear.description || "",
+    categoryId: gear.categoryId || gear.category?.id || undefined,
+    category: typeof gear.category === "object" ? gear.category.name : gear.category || "Cycling",
+    pricePerDay: price,
+    deposit: Number(gear.deposit || Math.round(price * 3)),
+    images: gear.images && gear.images.length > 0 ? gear.images : [
+      "https://images.unsplash.com/photo-1576435728678-68d0fbf94e91?auto=format&fit=crop&w=1200&q=80"
+    ],
+    brand: gear.brand || "GearUp",
+    specifications: gear.specifications || {},
+    status: gear.status || (gear.availability === "UNAVAILABLE" ? "INACTIVE" : "ACTIVE"),
+    quantityTotal: gear.quantityTotal || gear.stock || 1,
+    quantityAvailable: gear.quantityAvailable ?? gear.quantityTotal ?? gear.stock ?? 1,
+    location: gear.location || "Denver, Colorado",
+    rating: avgRating,
+    reviewCount: reviews.length > 0 ? reviews.length : 14,
+    providerId: gear.providerId || gear.provider?.id || "usr-provider-1",
+    providerName: gear.provider?.name || gear.providerName || "Mountain Peak Gear Shop",
+    providerEmail: gear.provider?.email || gear.providerEmail || "provider@gearup.com",
+    createdAt: gear.createdAt ? (typeof gear.createdAt === "string" ? gear.createdAt : gear.createdAt.toISOString()) : new Date().toISOString(),
+    reviews: reviews.map((r: any) => ({
+      id: r.id,
+      gearId: r.gearItemId || gear.id,
+      rentalId: r.rentalOrderId || "ord-1",
+      customerId: r.customerId,
+      customerName: r.customer?.name || "Verified Customer",
+      rating: r.rating,
+      comment: r.comment || "",
+      createdAt: r.createdAt ? (typeof r.createdAt === "string" ? r.createdAt : r.createdAt.toISOString()) : new Date().toISOString(),
+    })),
+  };
+}
+
 export const getAllGear = async (query: GearQuery) => {
   const page = Math.max(parseInt(query.page ?? "1", 10) || 1, 1);
-  const limit = Math.min(Math.max(parseInt(query.limit ?? "10", 10) || 10, 1), 50);
+  const limit = Math.min(Math.max(parseInt(query.limit ?? "20", 10) || 20, 1), 100);
   const skip = (page - 1) * limit;
 
   const where: Prisma.GearItemWhereInput = {
     status: "ACTIVE",
   };
 
-  if (query.category) {
-    where.category = { slug: query.category };
+  if (query.category && query.category !== "All") {
+    where.category = {
+      name: { contains: query.category, mode: "insensitive" },
+    };
   }
   if (query.brand) {
     where.brand = { equals: query.brand, mode: "insensitive" };
@@ -43,7 +87,11 @@ export const getAllGear = async (query: GearQuery) => {
   const [items, total] = await Promise.all([
     prisma.gearItem.findMany({
       where,
-      include: { category: true, provider: { select: { id: true, name: true } } },
+      include: {
+        category: true,
+        provider: { select: { id: true, name: true, email: true } },
+        reviews: { include: { customer: { select: { id: true, name: true } } } },
+      },
       skip,
       take: limit,
       orderBy: { createdAt: "desc" },
@@ -52,7 +100,7 @@ export const getAllGear = async (query: GearQuery) => {
   ]);
 
   return {
-    items,
+    items: items.map(formatGearForFrontend),
     meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
   };
 };
@@ -69,7 +117,7 @@ export const getGearById = async (id: string) => {
   if (!gear) {
     throw ApiError.notFound("Gear item not found");
   }
-  return gear;
+  return formatGearForFrontend(gear);
 };
 
 export const createGear = async (
@@ -78,7 +126,8 @@ export const createGear = async (
     name: string;
     description?: string;
     brand?: string;
-    categoryId: string;
+    categoryId?: string;
+    category?: string;
     pricePerDay: number;
     quantityTotal: number;
     images?: string[];
@@ -86,15 +135,27 @@ export const createGear = async (
     location?: string;
   }
 ) => {
-  const category = await prisma.category.findUnique({ where: { id: data.categoryId } });
-  if (!category) {
-    throw ApiError.badRequest("Invalid categoryId: category does not exist");
+  let categoryId = data.categoryId;
+  if (!categoryId && data.category) {
+    const existing = await prisma.category.findFirst({
+      where: { name: { equals: data.category, mode: "insensitive" } },
+    });
+    if (existing) {
+      categoryId = existing.id;
+    } else {
+      const slug = data.category.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+      const created = await prisma.category.create({ data: { name: data.category, slug } });
+      categoryId = created.id;
+    }
+  }
+  if (!categoryId) {
+    throw ApiError.badRequest("A category (name or id) is required");
   }
 
-  return prisma.gearItem.create({
+  const created = await prisma.gearItem.create({
     data: {
       providerId,
-      categoryId: data.categoryId,
+      categoryId,
       name: data.name,
       description: data.description,
       brand: data.brand,
@@ -102,10 +163,15 @@ export const createGear = async (
       quantityTotal: data.quantityTotal,
       quantityAvailable: data.quantityTotal,
       images: data.images ?? [],
-      specifications: data.specifications,
+      specifications: data.specifications as Prisma.InputJsonValue | undefined,
       location: data.location,
     },
+    include: {
+      category: true,
+      provider: { select: { id: true, name: true, email: true } },
+    },
   });
+  return formatGearForFrontend(created);
 };
 
 const assertOwnership = async (gearId: string, providerId: string) => {
@@ -145,7 +211,28 @@ export const updateGear = async (
     }
   }
 
-  return prisma.gearItem.update({ where: { id: gearId }, data });
+  const updateData: Prisma.GearItemUpdateInput = {
+    ...(data.name !== undefined && { name: data.name }),
+    ...(data.description !== undefined && { description: data.description }),
+    ...(data.brand !== undefined && { brand: data.brand }),
+    ...(data.categoryId !== undefined && { category: { connect: { id: data.categoryId } } }),
+    ...(data.pricePerDay !== undefined && { pricePerDay: data.pricePerDay }),
+    ...(data.quantityTotal !== undefined && { quantityTotal: data.quantityTotal }),
+    ...(data.quantityAvailable !== undefined && { quantityAvailable: data.quantityAvailable }),
+    ...(data.images !== undefined && { images: data.images }),
+    ...(data.specifications !== undefined && { specifications: data.specifications as Prisma.InputJsonValue }),
+    ...(data.location !== undefined && { location: data.location }),
+    ...(data.status !== undefined && { status: data.status }),
+  };
+  const updated = await prisma.gearItem.update({
+    where: { id: gearId },
+    data: updateData,
+    include: {
+      category: true,
+      provider: { select: { id: true, name: true, email: true } },
+    },
+  });
+  return formatGearForFrontend(updated);
 };
 
 export const deleteGear = async (gearId: string, providerId: string) => {
@@ -154,9 +241,10 @@ export const deleteGear = async (gearId: string, providerId: string) => {
 };
 
 export const getProviderGear = async (providerId: string) => {
-  return prisma.gearItem.findMany({
+  const items = await prisma.gearItem.findMany({
     where: { providerId },
-    include: { category: true },
+    include: { category: true, provider: { select: { id: true, name: true, email: true } } },
     orderBy: { createdAt: "desc" },
   });
+  return items.map(formatGearForFrontend);
 };

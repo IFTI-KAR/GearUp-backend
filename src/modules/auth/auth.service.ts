@@ -33,7 +33,7 @@ export const registerUser = async (input: RegisterInput) => {
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
 
-  return { user: sanitizeUser(user), accessToken, refreshToken };
+  return { user: sanitizeUser(user), token: accessToken, accessToken, refreshToken };
 };
 
 export const loginUser = async (input: LoginInput) => {
@@ -55,7 +55,7 @@ export const loginUser = async (input: LoginInput) => {
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
 
-  return { user: sanitizeUser(user), accessToken, refreshToken };
+  return { user: sanitizeUser(user), token: accessToken, accessToken, refreshToken };
 };
 
 export const getMe = async (userId: string) => {
